@@ -1,0 +1,2553 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+'use client';
+
+import { usePathname, useRouter } from 'next/navigation';
+import QuickActions from './components/QuickActions';
+import StoreIcon from './components/StoreIcon';
+import Link from 'next/link';
+import Image from 'next/image';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
+import {
+  PRODUCTS,
+  INITIAL_CART,
+  COMBO_PACKAGES,
+  REAL_VIDEOS,
+  HERO_BG_IMAGE,
+  SEO_FAQS,
+  CUSTOMER_REVIEWS,
+  CATEGORY_PAGES,
+  SEO_ARTICLES,
+  SEO_AUTHOR,
+  STORE_PHONE,
+  STORE_PHONE_DISPLAY,
+  STORE_ZALO_URL,
+  STORE_FACEBOOK_URL,
+  STORE_ADDRESS,
+  STORE_LANDMARK,
+  STORE_MAP_EMBED_URL,
+  STORE_GOOGLE_MAPS_DIRECT_URL,
+  Product,
+  ProductCategory,
+  SortOption,
+  CartItem,
+  filterAndSortProducts,
+  getSearchSuggestions,
+  addCartItem,
+  updateCartItemQty,
+  calculateCartTotals,
+  formatProductPrice,
+  getProductRoutePath,
+  extractSlugFromPathname,
+  findProductBySlug,
+  getCategoryRoutePath,
+  extractCategorySlugFromPathname,
+  findCategoryBySlug,
+  isArticlesHubPath,
+  getArticleRoutePath,
+  extractArticleSlugFromPathname,
+  findArticleBySlug
+} from './lib/store-logic';
+import { buildPageSeoMeta } from './lib/seo-meta';
+import { trackPageView, trackConversionEvent } from './lib/analytics';
+import { ResilientImage } from './components/ResilientImage';
+import { CartDrawer } from './components/CartDrawer';
+import { OrderConsultModal } from './components/OrderConsultModal';
+import { ProductDetailPage } from './components/ProductDetailPage';
+import { CategoryLandingPage } from './components/CategoryLandingPage';
+import { ArticleDetailPage } from './components/ArticleDetailPage';
+import { MobileBioStoreView } from './components/MobileBioStoreView';
+
+const QUICK_SEARCH_KEYWORDS = [
+  'Mực ống',
+  'Bề bề nõn',
+  'Nõn tôm',
+  'Cá thu',
+  'Bạch tuộc',
+  'Cá khô'
+];
+
+export interface AppProps {
+  initialProducts?: Product[];
+  analyticsId?: string;
+}
+
+export default function App({
+  initialProducts = PRODUCTS,
+  analyticsId
+}: AppProps) {
+  const products = initialProducts;
+  const currentPath = usePathname() || '/';
+  const router = useRouter();
+  const [viewMode, setViewMode] = useState<'storefront' | 'mobile-bio'>('storefront');
+  const [selectedCategory, setSelectedCategory] = useState<ProductCategory>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<SortOption>('featured');
+  const [cart, setCart] = useState<CartItem[]>(INITIAL_CART);
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [consultModalTopic, setConsultModalTopic] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
+
+  const activeSlug = useMemo(
+    () => extractSlugFromPathname(currentPath),
+    [currentPath]
+  );
+  const activeCategorySlug = useMemo(
+    () => extractCategorySlugFromPathname(currentPath),
+    [currentPath]
+  );
+  const isCamNangHub = useMemo(
+    () => isArticlesHubPath(currentPath),
+    [currentPath]
+  );
+  const activeArticleSlug = useMemo(
+    () => extractArticleSlugFromPathname(currentPath),
+    [currentPath]
+  );
+
+  const isProductRoute = activeSlug !== null;
+  const isCategoryRoute = activeCategorySlug !== null;
+  const isArticleRoute = activeArticleSlug !== null;
+  const isSubRoute =
+    isProductRoute || isCategoryRoute || isCamNangHub || isArticleRoute;
+
+  const activeProduct = useMemo(
+    () => findProductBySlug(products, activeSlug),
+    [products, activeSlug]
+  );
+  const activeCategoryPage = useMemo(
+    () => findCategoryBySlug(activeCategorySlug),
+    [activeCategorySlug]
+  );
+  const activeArticle = useMemo(
+    () => findArticleBySlug(activeArticleSlug),
+    [activeArticleSlug]
+  );
+
+  const filteredProducts = useMemo(
+    () =>
+      filterAndSortProducts(products, {
+        category: selectedCategory,
+        searchQuery,
+        sortBy
+      }),
+    [products, selectedCategory, searchQuery, sortBy]
+  );
+
+  const allQueryMatches = useMemo(
+    () =>
+      filterAndSortProducts(products, {
+        category: 'all',
+        searchQuery,
+        sortBy
+      }),
+    [products, searchQuery, sortBy]
+  );
+
+  const searchSuggestions = useMemo(
+    () => getSearchSuggestions(products, searchQuery, 6),
+    [products, searchQuery]
+  );
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(event.target as Node)
+      ) {
+        setIsSearchFocused(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isMobileSearchOpen) {
+      setTimeout(() => mobileSearchInputRef.current?.focus(), 40);
+    }
+  }, [isMobileSearchOpen]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setIsSearchFocused(false);
+      setIsMobileSearchOpen(false);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    trackPageView(currentPath, analyticsId, buildPageSeoMeta(products, currentPath).title);
+  }, [analyticsId, products, currentPath]);
+
+  const totals = useMemo(() => calculateCartTotals(cart), [cart]);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2800);
+  };
+
+  const handleAddProductToCart = (product: Product) => {
+    setCart((prev) =>
+      addCartItem(prev, {
+        productId: product.id,
+        name: product.name,
+        price: product.price,
+        img: product.image,
+        unit: product.unit,
+        prepNote: product.prepOptions[0]
+      })
+    );
+    showToast(`Đã thêm "${product.name}" vào giỏ hàng!`);
+  };
+
+  const handleAddCustomItem = (item: {
+    productId: number;
+    name: string;
+    price: number;
+    img: string;
+    unit: string;
+    prepNote: string;
+    qty: number;
+  }) => {
+    setCart((prev) => addCartItem(prev, item));
+    showToast(`Đã thêm ${item.qty}x "${item.name}" (${item.prepNote}) vào giỏ!`);
+  };
+
+  const handleBuyCustomItem = (item: {
+    productId: number;
+    name: string;
+    price: number;
+    img: string;
+    unit: string;
+    prepNote: string;
+    qty: number;
+  }) => {
+    setCart((prev) => addCartItem(prev, item));
+    setIsCartOpen(true);
+  };
+
+  const handleUpdateCartQty = (id: number, delta: number) => {
+    setCart((prev) => updateCartItemQty(prev, id, delta));
+  };
+
+  const scrollToSection = (id: string) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    }
+  };
+
+  const navigateToPath = (path: string, hash?: string) => {
+    setViewMode('storefront');
+    setIsSearchFocused(false);
+    setIsMobileSearchOpen(false);
+    const cleanPath = path || '/';
+    const targetUrl = hash ? `${cleanPath}#${hash}` : cleanPath;
+    if (window.location.pathname + window.location.hash === targetUrl) {
+      if (hash) scrollToSection(hash);
+      else window.scrollTo({ top: 0 });
+      return;
+    }
+    router.push(targetUrl);
+  };
+
+  const navigateHome = (category?: ProductCategory, hash?: string) => {
+    if (category !== undefined) {
+      setSelectedCategory(category);
+    }
+    navigateToPath('/', hash);
+  };
+
+  const navigateToProduct = (product: Product) => {
+    trackConversionEvent('view_item', {
+      item_id: product.sku || String(product.id),
+      item_name: product.name
+    });
+    navigateToPath(getProductRoutePath(product));
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    if (value.trim() && selectedCategory !== 'all') {
+      setSelectedCategory('all');
+    }
+  };
+
+  const handleSearchSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (searchQuery.trim()) {
+      setSelectedCategory('all');
+      trackConversionEvent('search', { search_term: searchQuery.trim() });
+    }
+    setIsSearchFocused(false);
+    setIsMobileSearchOpen(false);
+    if (isSubRoute) {
+      navigateHome(undefined, 'catalog');
+    } else {
+      scrollToSection('catalog');
+    }
+  };
+
+  const handlePickSuggestion = (product: Product) => {
+    navigateToProduct(product);
+  };
+
+  const handleSelectQuickKeyword = (keyword: string) => {
+    setSearchQuery(keyword);
+    setSelectedCategory('all');
+    setIsSearchFocused(false);
+    setIsMobileSearchOpen(false);
+    if (isSubRoute) {
+      navigateHome('all', 'catalog');
+    } else {
+      scrollToSection('catalog');
+    }
+  };
+
+  // Top 3 items for Hero Quick Snapshot
+  const heroSpotlightProducts = useMemo(() => {
+    const picked = [
+      products.find((p) => p.id === 4) || products[0],
+      products.find((p) => p.id === 5) || products[1],
+      products.find((p) => p.id === 1) || products[2]
+    ].filter(Boolean) as Product[];
+    return picked.slice(0, 3);
+  }, [products]);
+
+  if (viewMode === 'mobile-bio') {
+    return (
+      <div className="min-h-screen bg-slate-900 py-0 sm:py-6">
+        <MobileBioStoreView
+          products={filteredProducts}
+          cart={cart}
+          selectedCategory={selectedCategory}
+          searchQuery={searchQuery}
+          onSelectCategory={setSelectedCategory}
+          onSearchChange={setSearchQuery}
+          onAddToCart={handleAddProductToCart}
+          onOpenCart={() => setIsCartOpen(true)}
+          onOpenProductDetail={(p) => navigateToProduct(p)}
+          onSwitchToDesktopView={() => setViewMode('storefront')}
+        />
+        <CartDrawer
+          isOpen={isCartOpen}
+          cart={cart}
+          onClose={() => setIsCartOpen(false)}
+          onUpdateQty={handleUpdateCartQty}
+          onClearCart={() => setCart([])}
+          onShowToast={showToast}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      id="top"
+      className="bg-light-surface-container font-body text-light-on-surface antialiased min-h-screen flex flex-col overflow-x-clip"
+    >
+      {/* Top Announcement Bar */}
+      <div className="bg-light-primary text-white text-xs sm:text-body-sm py-2 px-3 sm:px-4 border-b border-white/10">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 font-label text-[11px] sm:text-label-sm text-emerald-300 leading-snug">
+              <StoreIcon name="location_on" className="text-[14px] text-emerald-400 shrink-0" />
+              <span className="sm:hidden">Vựa biển Hoằng Tiến, Hoằng Hóa, Thanh Hóa • Ghe về sáng sớm</span>
+              <span className="hidden sm:inline">Vựa biển {STORE_ADDRESS} • Ghe về sáng sớm</span>
+            </span>
+            <span className="hidden lg:inline text-white/75 text-xs">
+              · Đóng thùng xốp giữ lạnh giao tận nơi &amp; gửi xe toàn quốc
+            </span>
+          </div>
+          <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-4 text-white/90 text-[11px] sm:text-label-sm font-label shrink-0">
+            <span className="hidden md:flex items-center gap-1">
+              <StoreIcon name="verified" className="text-[15px] text-accent" />{' '}
+              Bao ăn 1 đổi 1
+            </span>
+            <a
+              href={STORE_FACEBOOK_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Trang Facebook chính thức Hải Sản Yến Hải"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-channel-blue/35 hover:bg-channel-blue/55 border border-sky-400/30 text-sky-100 transition-colors whitespace-nowrap"
+            >
+              <StoreIcon name="thumb_up" className="text-[14px]" />
+              <span>Facebook Yến Hải</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => setViewMode('mobile-bio')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-sky-100 transition-colors cursor-pointer whitespace-nowrap"
+              title="Chuyển sang giao diện Bio & Cửa hàng Di động"
+            >
+              <StoreIcon name="smartphone" className="text-[14px]" />
+              <span>Xem bản Bio Mobile</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Store Header */}
+      <header className="sticky top-0 z-40 bg-white border-b border-light-outline-variant shadow-xs">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 py-2.5 sm:py-3.5 flex items-center justify-between gap-2.5 sm:gap-4 lg:gap-6">
+          {/* Brand Logo / Name */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 md:flex-initial">
+            <Link
+              href="/"
+              onNavigate={(e) => {
+                e.preventDefault();
+                navigateHome('all');
+              }}
+              aria-label="Trang chủ Hải Sản Yến Hải"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-sm overflow-hidden bg-sea-deep border-2 border-light-primary/20 shadow-sm shrink-0 block"
+            >
+              <Image
+                src="/logo.webp"
+                alt="Logo Hải Sản Yến Hải"
+                width={44}
+                height={44}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover scale-[1.16]"
+              />
+            </Link>
+            <div className="min-w-0 flex-1">
+              <Link
+                href="/"
+                onNavigate={(e) => {
+                  e.preventDefault();
+                  navigateHome('all');
+                }}
+                title="Hải Sản Yến Hải — Vựa Hải Sản Tươi Sống, Đông Lạnh & Đồ Khô Xã Hoằng Tiến, Tỉnh Thanh Hóa"
+                className="font-headline text-title-md sm:text-headline-md text-light-primary font-bold tracking-tight leading-none flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <span>YẾN HẢI</span>
+                <span className="text-accent text-[10px] sm:text-body-sm font-semibold uppercase tracking-wider bg-rose-50 px-1.5 sm:px-2 py-0.5 rounded shrink-0">
+                  SEAFOOD
+                </span>
+              </Link>
+              <p className="font-body text-[11px] sm:text-body-sm text-light-on-surface/65 mt-0.5 truncate max-w-full md:max-w-[230px] lg:max-w-[280px] xl:max-w-[340px]">
+                {STORE_ADDRESS} • Tươi Sống • Đông Lạnh • Đồ Khô
+              </p>
+            </div>
+          </div>
+
+          {/* Live Search Bar (Desktop with Autocomplete Dropdown & Enter/Submit) */}
+          <div
+            ref={searchContainerRef}
+            className="flex-1 min-w-[240px] lg:min-w-[300px] max-w-xl hidden md:block relative"
+          >
+            <form role="search" onSubmit={handleSearchSubmit} className="relative">
+              <input
+                type="text"
+                inputMode="search"
+                enterKeyHint="search"
+                id="searchInput"
+                value={searchQuery}
+                onFocus={() => setIsSearchFocused(true)}
+                onChange={(e) => {
+                  handleSearchChange(e.target.value);
+                  setIsSearchFocused(true);
+                }}
+                placeholder="Tìm mực ống, bề bề, nõn tôm, cá thu..."
+                aria-label="Tìm kiếm hải sản tại Vựa Hải Sản Yến Hải"
+                aria-describedby={isSearchFocused ? "searchSuggestionsDropdown" : undefined}
+                autoComplete="off"
+                className="w-full pl-10 pr-28 py-2.5 rounded-DEFAULT border border-light-outline-variant bg-light-surface-container-high focus:bg-white focus:outline-none focus:ring-2 focus:ring-light-primary text-body-md transition-all"
+              />
+              <StoreIcon name="search" className="absolute left-3 top-3 text-light-on-surface/45 text-[20px] pointer-events-none" />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setIsSearchFocused(true);
+                  }}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-[84px] top-2.5 w-6 h-6 rounded-sm bg-slate-200 hover:bg-slate-300 text-light-primary flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <StoreIcon name="close" className="text-[15px]" />
+                </button>
+              )}
+              <button
+                type="submit"
+                className="absolute right-1.5 top-1.5 px-3 py-1.5 bg-light-primary hover:bg-light-primary/90 text-white rounded font-label text-label-sm transition-colors cursor-pointer"
+              >
+                Tìm kiếm
+              </button>
+            </form>
+
+            {/* Instant Search Autocomplete Dropdown */}
+            {isSearchFocused && (
+              <div
+                id="searchSuggestionsDropdown"
+                className="absolute left-0 top-full mt-1.5 w-full min-w-[400px] lg:min-w-[440px] bg-white rounded-lg border border-light-outline-variant shadow-sm z-50 overflow-hidden"
+              >
+                {searchQuery.trim() === '' ? (
+                  <div className="p-3.5 space-y-2.5">
+                    <p className="text-[11px] font-label uppercase tracking-wider text-light-on-surface/60 font-semibold">
+                      Từ khóa hải sản được tìm nhiều
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_SEARCH_KEYWORDS.map((kw) => (
+                        <button
+                          key={kw}
+                          type="button"
+                          onClick={() => handleSelectQuickKeyword(kw)}
+                          className="px-2.5 py-1 rounded-sm bg-light-surface-container hover:bg-light-primary hover:text-white text-light-primary text-xs font-label font-medium transition-colors cursor-pointer"
+                        >
+                          {kw}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : searchSuggestions.length === 0 ? (
+                  <div className="p-4 text-center space-y-2">
+                    <p className="font-body text-sm text-light-on-surface/75">
+                      Không tìm thấy sản phẩm khớp với <strong>&quot;{searchQuery}&quot;</strong>
+                    </p>
+                    <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                      {QUICK_SEARCH_KEYWORDS.slice(0, 4).map((kw) => (
+                        <button
+                          key={kw}
+                          type="button"
+                          onClick={() => handleSelectQuickKeyword(kw)}
+                          className="px-2.5 py-1 rounded-sm bg-light-surface-container hover:bg-light-primary hover:text-white text-light-primary text-xs font-label cursor-pointer"
+                        >
+                          Thử: {kw}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="px-3.5 py-2 bg-light-surface-container border-b border-light-outline-variant flex items-center justify-between text-xs">
+                      <span className="font-label font-semibold text-light-primary">
+                        Gợi ý phù hợp ({allQueryMatches.length} món)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSearchSubmit()}
+                        className="text-accent font-label font-bold hover:underline cursor-pointer"
+                      >
+                        Xem tất cả trong danh mục →
+                      </button>
+                    </div>
+                    <ul className="divide-y divide-light-outline-variant max-h-80 overflow-y-auto">
+                      {searchSuggestions.map((item) => {
+                        const itemUrl = getProductRoutePath(item);
+                        return (
+                          <li key={item.id}>
+                            <Link
+                              href={itemUrl}
+                              onNavigate={(e) => {
+                                e.preventDefault();
+                                handlePickSuggestion(item);
+                              }}
+                              className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-sky-50/60 text-left transition-colors cursor-pointer"
+                            >
+                              <Image
+                                src={item.image}
+                                unoptimized={!item.image.startsWith('/') || item.image.startsWith('//')}
+                                alt={item.name}
+                                width={44}
+                                height={44}
+                                className="w-11 h-11 rounded object-cover border border-light-outline-variant shrink-0"
+                              />
+                              <div className="flex-1 min-w-0">
+                                <span className="font-title text-sm font-bold text-light-primary block truncate">
+                                  {item.name}
+                                </span>
+                                <span className="font-body text-xs text-light-on-surface/65 block truncate">
+                                  {item.subtitle}
+                                </span>
+                              </div>
+                              <span className="font-headline text-xs font-bold text-accent shrink-0 whitespace-nowrap">
+                                {formatProductPrice(item)}
+                              </span>
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Header Action Triggers: Mobile Search, Phone hotline, Zalo & Cart */}
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            {/* Compact Mobile Search Toggle Icon */}
+            <button
+              id="mobileSearchToggleBtn"
+              type="button"
+              onClick={() => setIsMobileSearchOpen((prev) => !prev)}
+              aria-label="Mở thanh tìm kiếm hải sản"
+              aria-expanded={isMobileSearchOpen}
+              className={`md:hidden inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT border transition-colors shrink-0 cursor-pointer ${
+                isMobileSearchOpen || searchQuery
+                  ? 'bg-light-primary text-white border-light-primary'
+                  : 'bg-light-surface-container hover:bg-light-outline-variant text-light-primary border-light-outline-variant'
+              }`}
+            >
+              <StoreIcon name={isMobileSearchOpen ? 'close' : 'search'} className="text-[20px]" />
+            </button>
+
+            {/* Compact Mobile Call Icon */}
+            <a
+              href={`tel:${STORE_PHONE}`}
+              aria-label={`Gọi Hotline ${STORE_PHONE_DISPLAY}`}
+              title={`Gọi Hotline tư vấn nhanh: ${STORE_PHONE_DISPLAY}`}
+              className="lg:hidden inline-flex items-center justify-center w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-DEFAULT bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition-colors shrink-0"
+            >
+              <StoreIcon name="call" className="text-[20px] text-fresh-green" />
+              <span className="hidden sm:inline lg:hidden ml-1.5 font-label text-label-sm font-bold tabular-nums">
+                {STORE_PHONE_DISPLAY}
+              </span>
+            </a>
+
+            {/* Desktop Hotline Call Direct */}
+            <a
+              href={`tel:${STORE_PHONE}`}
+              className="hidden lg:flex items-center gap-2.5 px-3.5 py-2 rounded-DEFAULT bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition-colors"
+              title={`Gọi Hotline tư vấn nhanh: ${STORE_PHONE_DISPLAY}`}
+            >
+              <div className="w-8 h-8 rounded-sm bg-fresh-green text-white flex items-center justify-center shadow-xs">
+                <StoreIcon name="call" className="text-[18px]" />
+              </div>
+              <div className="text-left">
+                <span className="block text-[11px] font-label text-emerald-700 uppercase font-semibold leading-tight">
+                  Hotline / Zalo
+                </span>
+                <span className="font-headline text-title-sm font-bold text-emerald-950 tabular-nums leading-tight">
+                  {STORE_PHONE_DISPLAY}
+                </span>
+              </div>
+            </a>
+
+            {/* Direct Zalo Chat Action */}
+            <a
+              href={STORE_ZALO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Nhắn tin Zalo Hải Sản Yến Hải: ${STORE_PHONE_DISPLAY}`}
+              className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2 rounded-DEFAULT bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 font-label text-label-md transition-colors whitespace-nowrap"
+            >
+              <StoreIcon name="chat" className="text-ocean-blue text-[20px]" />
+              <span>Chat Zalo</span>
+            </a>
+
+            {/* Cart Button With Badge Trigger */}
+            <button
+              id="cartOpenBtn"
+              type="button"
+              onClick={() => setIsCartOpen(true)}
+              aria-label={`Mở giỏ hàng (${totals.totalItems} sản phẩm)`}
+              className="relative inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 h-10 sm:h-auto sm:py-2.5 rounded-DEFAULT bg-accent hover:bg-accent-hover text-white font-label text-label-sm sm:text-label-md shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <StoreIcon name="shopping_cart" className="text-[19px] sm:text-[20px]" />
+              <span className="hidden sm:inline">Giỏ hàng</span>
+              <span
+                id="cartCountBadge"
+                className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-sm bg-white text-accent font-bold text-label-sm tabular-nums"
+              >
+                {totals.totalItems}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Category & Guide Quick Bar (Desktop inside sticky header — crawlable hierarchical links) */}
+        <nav
+          aria-label="Danh mục hải sản và cẩm nang chính"
+          className="hidden md:block border-t border-light-outline-variant bg-white"
+        >
+          <div className="max-w-7xl mx-auto px-4 lg:px-8 flex items-center gap-1.5 lg:gap-2.5 overflow-x-auto py-2 text-xs lg:text-label-md font-label no-scrollbar">
+            <Link
+              href="/"
+              onNavigate={(e) => {
+                e.preventDefault();
+                navigateHome('all');
+              }}
+              className={`cat-tab px-2.5 lg:px-3 py-1.5 rounded-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                !isSubRoute && selectedCategory === 'all'
+                  ? 'bg-light-primary text-white'
+                  : 'hover:bg-light-surface-container text-light-on-surface'
+              }`}
+            >
+              <StoreIcon name="grid_view" className="text-[17px]" />
+              <span>Trang Chủ ({products.length})</span>
+            </Link>
+            {CATEGORY_PAGES.map((cat) => {
+              const catHref = getCategoryRoutePath(cat.id);
+              const isActive =
+                activeCategorySlug === cat.slug ||
+                (!isSubRoute && selectedCategory === cat.id);
+              const icon =
+                cat.id === 'fresh' ? '🦐' : cat.id === 'frozen' ? '❄️' : '🦑';
+              const shortLabel =
+                cat.id === 'fresh'
+                  ? 'Tươi Sống'
+                  : cat.id === 'frozen'
+                  ? 'Bề Bề & Nõn Tôm'
+                  : 'Hải Sản Khô';
+
+              return (
+                <Link
+                  key={cat.id}
+                  href={catHref}
+                  onNavigate={(e) => {
+                    e.preventDefault();
+                    navigateToPath(catHref);
+                  }}
+                  className={`cat-tab px-2.5 lg:px-3 py-1.5 rounded-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                    isActive
+                      ? 'bg-light-primary text-white'
+                      : 'hover:bg-light-surface-container text-light-on-surface'
+                  }`}
+                >
+                  <span className="text-base">{icon}</span>
+                  <span>{shortLabel}</span>
+                </Link>
+              );
+            })}
+            <Link
+              href="/cam-nang"
+              onNavigate={(e) => {
+                e.preventDefault();
+                navigateToPath('/cam-nang');
+              }}
+              className={`cat-tab px-2.5 lg:px-3 py-1.5 rounded-sm flex items-center gap-1.5 whitespace-nowrap font-semibold transition-colors ${
+                isCamNangHub || isArticleRoute
+                  ? 'bg-light-primary text-white'
+                  : 'hover:bg-sky-50 text-ocean-blue'
+              }`}
+            >
+              <StoreIcon name="menu_book" className="text-[17px]" />
+              <span>Cẩm Nang Chọn Hải Sản</span>
+            </Link>
+            <Link
+              href="/#videoSection"
+              onNavigate={(e) => {
+                if (isSubRoute) {
+                  e.preventDefault();
+                  navigateHome(undefined, 'videoSection');
+                }
+              }}
+              className="cat-tab px-2.5 lg:px-3 py-1.5 rounded-sm hover:bg-rose-50 flex items-center gap-1.5 whitespace-nowrap text-accent font-semibold"
+            >
+              <StoreIcon name="smart_display" className="text-[17px]" />
+              <span>Video ({REAL_VIDEOS.length})</span>
+            </Link>
+            <Link
+              href="/#mapSection"
+              onNavigate={(e) => {
+                if (isSubRoute) {
+                  e.preventDefault();
+                  navigateHome(undefined, 'mapSection');
+                }
+              }}
+              className="cat-tab px-2.5 lg:px-3 py-1.5 rounded-sm hover:bg-emerald-50 flex items-center gap-1.5 whitespace-nowrap text-emerald-800 font-semibold ml-auto"
+            >
+              <StoreIcon name="location_on" className="text-[17px]" />
+              <span>Bản Đồ Vị Trí</span>
+            </Link>
+          </div>
+        </nav>
+
+        {/* Expandable Mobile Header Search Bar & Live Results */}
+        {isMobileSearchOpen && (
+          <div className="md:hidden border-t border-light-outline-variant bg-white px-3 py-3 space-y-2.5 shadow-sm">
+            <form role="search" onSubmit={handleSearchSubmit} className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  ref={mobileSearchInputRef}
+                  type="text"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  id="mobileHeaderSearchInput"
+                  value={searchQuery}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                  placeholder="Tìm mực ống, bề bề, nõn tôm..."
+                  aria-label="Tìm kiếm hải sản trên di động"
+                  autoComplete="off"
+                  className="w-full pl-9 pr-8 py-2 rounded-DEFAULT border border-light-outline-variant bg-light-surface-container text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-light-primary"
+                />
+                <StoreIcon name="search" className="absolute left-2.5 top-2.5 text-light-on-surface/45 text-[18px] pointer-events-none" />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    className="absolute right-2 top-2 w-5 h-5 rounded-sm bg-slate-200 text-light-primary flex items-center justify-center cursor-pointer"
+                  >
+                    <StoreIcon name="close" className="text-[14px]" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="submit"
+                className="px-3.5 py-2 rounded-DEFAULT bg-light-primary text-white font-label text-xs font-bold shrink-0 cursor-pointer"
+              >
+                Tìm
+              </button>
+            </form>
+
+            {searchQuery.trim() === '' ? (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {QUICK_SEARCH_KEYWORDS.map((kw) => (
+                  <button
+                    key={kw}
+                    type="button"
+                    onClick={() => handleSelectQuickKeyword(kw)}
+                    className="px-2.5 py-1 rounded-sm bg-light-surface-container text-light-primary text-xs font-label whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {kw}
+                  </button>
+                ))}
+              </div>
+            ) : searchSuggestions.length === 0 ? (
+              <p className="text-xs text-light-on-surface/70 py-1">
+                Không có món nào khớp với &quot;{searchQuery}&quot;. Thử: Mực ống, Bề bề, Cá thu...
+              </p>
+            ) : (
+              <div className="max-h-60 overflow-y-auto divide-y divide-light-outline-variant border border-light-outline-variant rounded-md">
+                {searchSuggestions.map((item) => (
+                  <Link
+                    key={item.id}
+                    href={getProductRoutePath(item)}
+                    onNavigate={(e) => {
+                      e.preventDefault();
+                      handlePickSuggestion(item);
+                    }}
+                    className="w-full px-2.5 py-2 flex items-center gap-2.5 text-left hover:bg-sky-50 cursor-pointer"
+                  >
+                    <Image
+                      src={item.image}
+                      unoptimized={!item.image.startsWith('/') || item.image.startsWith('//')}
+                      alt={item.name}
+                      width={38}
+                      height={38}
+                      className="w-9 h-9 rounded object-cover shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <span className="font-title text-xs font-bold text-light-primary block truncate">
+                        {item.mobileName || item.name}
+                      </span>
+                      <span className="text-[11px] text-accent font-bold">
+                        {formatProductPrice(item)}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-label text-ocean-blue font-semibold shrink-0">
+                      Xem →
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </header>
+
+      {/* Mobile Category & Guide Quick Strip (non-sticky so screen stays uncluttered on mobile) */}
+      <nav
+        aria-label="Danh mục hải sản trên di động"
+        className="md:hidden bg-white border-b border-light-outline-variant w-full overflow-hidden"
+      >
+        <div className="px-3 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs font-label">
+          <Link
+            href="/"
+            onNavigate={(e) => {
+              e.preventDefault();
+              navigateHome('all');
+            }}
+            className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              !isSubRoute && selectedCategory === 'all'
+                ? 'bg-light-primary text-white font-bold'
+                : 'bg-light-surface-container text-light-on-surface'
+            }`}
+          >
+            Tất cả ({products.length})
+          </Link>
+          <Link
+            href="/danh-muc/hai-san-tuoi-song"
+            onNavigate={(e) => {
+              e.preventDefault();
+              navigateToPath('/danh-muc/hai-san-tuoi-song');
+            }}
+            className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              activeCategorySlug === 'hai-san-tuoi-song'
+                ? 'bg-light-primary text-white font-bold'
+                : 'bg-light-surface-container text-light-on-surface'
+            }`}
+          >
+            🦐 Tươi Sống
+          </Link>
+          <Link
+            href="/danh-muc/hai-san-dong-lanh"
+            onNavigate={(e) => {
+              e.preventDefault();
+              navigateToPath('/danh-muc/hai-san-dong-lanh');
+            }}
+            className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              activeCategorySlug === 'hai-san-dong-lanh'
+                ? 'bg-light-primary text-white font-bold'
+                : 'bg-light-surface-container text-light-on-surface'
+            }`}
+          >
+            ❄️ Bề Bề &amp; Nõn Tôm
+          </Link>
+          <Link
+            href="/danh-muc/hai-san-kho"
+            onNavigate={(e) => {
+              e.preventDefault();
+              navigateToPath('/danh-muc/hai-san-kho');
+            }}
+            className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              activeCategorySlug === 'hai-san-kho'
+                ? 'bg-light-primary text-white font-bold'
+                : 'bg-light-surface-container text-light-on-surface'
+            }`}
+          >
+            🦑 Đồ Khô
+          </Link>
+          <Link
+            href="/cam-nang"
+            onNavigate={(e) => {
+              e.preventDefault();
+              navigateToPath('/cam-nang');
+            }}
+            className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 font-semibold ${
+              isCamNangHub || isArticleRoute
+                ? 'bg-light-primary text-white font-bold'
+                : 'bg-sky-50 text-ocean-blue'
+            }`}
+          >
+            📖 Cẩm Nang
+          </Link>
+          <Link
+            href="/#mapSection"
+            onNavigate={(e) => {
+              if (isSubRoute) {
+                e.preventDefault();
+                navigateHome(undefined, 'mapSection');
+              }
+            }}
+            className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 font-semibold whitespace-nowrap shrink-0"
+          >
+            📍 Bản Đồ
+          </Link>
+        </div>
+      </nav>
+
+      {isProductRoute ? (
+        activeProduct ? (
+          <ProductDetailPage
+            key={activeProduct.id}
+            product={activeProduct}
+            allProducts={products}
+            onNavigateHome={navigateHome}
+            onNavigateProduct={navigateToProduct}
+            onNavigatePath={navigateToPath}
+            onAddToCart={handleAddCustomItem}
+            onBuyNow={handleBuyCustomItem}
+            onOpenConsultModal={(topic) => setConsultModalTopic(topic)}
+          />
+        ) : (
+          <main className="max-w-4xl mx-auto px-4 py-14 text-center flex-1 space-y-4">
+            <StoreIcon name="inventory_2" className="text-[56px] text-light-outline" />
+            <h1 className="font-headline text-headline-md sm:text-headline-lg font-bold text-light-primary">
+              Không tìm thấy sản phẩm hải sản này
+            </h1>
+            <p className="font-body text-body-md text-light-on-surface/75 max-w-lg mx-auto">
+              Đường dẫn sản phẩm có thể đã thay đổi hoặc mặt hàng đang cập nhật. Vui lòng xem danh mục hải sản mới nhất tại Vựa Yến Hải.
+            </p>
+            <div>
+              <Link
+                href="/"
+                onNavigate={(e) => {
+                  e.preventDefault();
+                  navigateHome('all');
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-DEFAULT bg-accent hover:bg-accent-hover text-white font-label text-label-md font-bold shadow"
+              >
+                <StoreIcon name="arrow_back" className="text-[18px]" />
+                <span>Quay về trang chủ Hải Sản Yến Hải</span>
+              </Link>
+            </div>
+          </main>
+        )
+      ) : isCategoryRoute ? (
+        activeCategoryPage ? (
+          <CategoryLandingPage
+            category={activeCategoryPage}
+            allProducts={products}
+            onNavigatePath={navigateToPath}
+            onAddToCart={handleAddProductToCart}
+          />
+        ) : (
+          <main className="max-w-4xl mx-auto px-4 py-14 text-center flex-1 space-y-4">
+            <h1 className="font-headline text-headline-md sm:text-headline-lg font-bold text-light-primary">
+              Không tìm thấy danh mục hải sản này
+            </h1>
+            <p className="font-body text-body-md text-light-on-surface/75 max-w-lg mx-auto">
+              Vui lòng chọn 1 trong 3 danh mục hải sản tươi sống, đông lạnh hoặc đồ khô tại Trang chủ Hải Sản Yến Hải.
+            </p>
+            <Link
+              href="/"
+              onNavigate={(e) => {
+                e.preventDefault();
+                navigateHome('all');
+              }}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-DEFAULT bg-accent text-white font-label text-label-md font-bold shadow"
+            >
+              <span>Quay về trang chủ</span>
+            </Link>
+          </main>
+        )
+      ) : isCamNangHub ? (
+        <ArticleDetailPage
+          article={null}
+          allProducts={products}
+          onNavigatePath={navigateToPath}
+        />
+      ) : isArticleRoute ? (
+        activeArticle ? (
+          <ArticleDetailPage
+            article={activeArticle}
+            allProducts={products}
+            onNavigatePath={navigateToPath}
+          />
+        ) : (
+          <main className="max-w-4xl mx-auto px-4 py-14 text-center flex-1 space-y-4">
+            <h1 className="font-headline text-headline-md sm:text-headline-lg font-bold text-light-primary">
+              Không tìm thấy bài viết cẩm nang này
+            </h1>
+            <p className="font-body text-body-md text-light-on-surface/75 max-w-lg mx-auto">
+              Mời bạn xem toàn bộ hướng dẫn chọn mực tươi, bề bề nõn và cách đóng thùng bảo quản tại Cẩm Nang Hải Sản Yến Hải.
+            </p>
+            <Link
+              href="/cam-nang"
+              onNavigate={(e) => {
+                e.preventDefault();
+                navigateToPath('/cam-nang');
+              }}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-DEFAULT bg-accent text-white font-label text-label-md font-bold shadow"
+            >
+              <span>Xem Cẩm Nang Hải Sản</span>
+            </Link>
+          </main>
+        )
+      ) : (
+        <>
+      {/* Hero Section: Seafood Quality Guarantee & Value Prop */}
+      <section
+        aria-label="Giới thiệu Vựa Hải Sản Yến Hải Hoằng Tiến Thanh Hóa"
+        className="bg-sea-mist border-b border-light-outline-variant pt-6 sm:pt-9 lg:pt-12"
+      >
+        <div className="max-w-7xl mx-auto px-4 lg:px-8 grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-10 items-center">
+          <div className="space-y-4 lg:py-6 min-w-0">
+            <div className="inline-flex items-center gap-2 text-ocean-blue text-xs sm:text-sm font-semibold">
+              <StoreIcon name="location_on" className="text-[16px] shrink-0" />
+              <span className="leading-snug">
+                Vựa gốc biển {STORE_ADDRESS} • Sỉ &amp; lẻ toàn quốc
+              </span>
+            </div>
+            <h1 className="text-[32px] leading-tight sm:text-[46px] lg:text-[54px] font-bold tracking-tight text-light-primary">
+              Hải sản Yến Hải
+              <span className="mt-2 block text-base sm:text-xl font-medium tracking-normal text-ocean-blue">
+                Tươi sống · Đông lạnh · Đồ khô
+              </span>
+            </h1>
+            <p className="font-body text-body-md sm:text-body-lg text-light-on-surface/85 max-w-2xl text-pretty leading-relaxed">
+              Thu mua trực tiếp từ ghe thuyền vùng biển <strong>{STORE_ADDRESS}</strong>: Chuyên Mực Ống Biển Tươi, Cá Thu Phấn Cắt Khoanh Giữa, Bạch Tuộc Tươi, Tôm He / Tôm Bộp Biển, Nõn Tôm Hấp Bóc Sẵn, Bề Bề (Tôm Tít) Bóc Nõn Full Trứng và Cá Khô Rút Xương Phơi Nắng Tự Nhiên. Cam kết bao tươi ngon 1 đổi 1 tận nơi!
+            </p>
+
+            {/* Multi-Channel CTA Row */}
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3 pt-1 sm:pt-2">
+              <button
+                type="button"
+                onClick={() => scrollToSection('catalog')}
+                className="w-full sm:w-auto min-h-[44px] px-5 sm:px-6 py-2.5 sm:py-3 rounded-DEFAULT bg-accent hover:bg-accent-hover text-white font-label text-label-lg shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <StoreIcon name="shopping_bag" className="text-[20px]" />
+                <span>Xem Hải Sản &amp; Đặt Ngay</span>
+              </button>
+              <div className="grid grid-cols-2 sm:flex gap-2.5 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('videoSection')}
+                  className="min-h-[44px] px-3 sm:px-5 py-2.5 sm:py-3 rounded-DEFAULT bg-white border border-light-outline-variant text-light-primary hover:bg-light-surface-container font-label text-xs sm:text-label-lg flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-colors"
+                >
+                  <StoreIcon name="smart_display" className="text-ocean-blue text-[18px] sm:text-[20px] shrink-0" />
+                  <span className="truncate">Xem {REAL_VIDEOS.length} Video</span>
+                </button>
+                <a
+                  href={`tel:${STORE_PHONE}`}
+                  title={`Gọi trực tiếp Hotline Hải Sản Yến Hải ${STORE_PHONE_DISPLAY}`}
+                  className="min-h-[44px] px-3 sm:px-5 py-2.5 sm:py-3 rounded-DEFAULT bg-white hover:bg-light-surface-container border border-light-outline-variant text-light-primary font-label text-xs sm:text-label-lg flex items-center justify-center gap-1.5 sm:gap-2 transition-colors"
+                >
+                  <StoreIcon name="call" className="text-ocean-blue text-[18px] sm:text-[20px] shrink-0" />
+                  <span className="tabular-nums truncate">{STORE_PHONE_DISPLAY}</span>
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <figure className="relative min-w-0 overflow-hidden rounded-lg bg-sea-deep aspect-[5/3] lg:aspect-auto lg:min-h-[380px] lg:self-stretch">
+            <ResilientImage
+              src={HERO_BG_IMAGE}
+              alt="Mực ống biển tươi tại Vựa Hải Sản Yến Hải ở Hoằng Tiến"
+              loading="eager"
+              fetchPriority="high"
+              sizes="(min-width: 1280px) 600px, (min-width: 1024px) 48vw, 100vw"
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+            <figcaption className="absolute bottom-0 inset-x-0 bg-sea-deep/90 px-4 py-2.5 text-xs text-white">
+              Mực ống biển Hoằng Tiến
+            </figcaption>
+          </figure>
+        </div>
+        <div className="mx-auto max-w-7xl px-4 lg:px-8">
+          <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-x-6 border-t border-light-outline-variant sm:mt-8">
+            <div className="py-3 border-b last:border-b-0 sm:border-b-0 border-light-outline-variant">
+              <span className="font-label text-label-sm text-ocean-blue flex items-center gap-1 font-bold">
+                <StoreIcon name="check_circle" className="text-[16px] shrink-0" />{' '}
+                Bao ăn bao tươi
+              </span>
+              <p className="font-body text-body-sm text-muted mt-0.5 sm:mt-1">
+                1 đổi 1 tận nơi nếu không đúng chất lượng
+              </p>
+            </div>
+            <div className="py-3 border-b last:border-b-0 sm:border-b-0 border-light-outline-variant">
+              <span className="font-label text-label-sm text-ocean-blue flex items-center gap-1 font-bold">
+                <StoreIcon name="ac_unit" className="text-[16px] shrink-0" />{' '}
+                Bề bề &amp; Nõn tôm VIP
+              </span>
+              <p className="font-body text-body-sm text-muted mt-0.5 sm:mt-1">
+                Hấp bóc thủ công trong ngày, đóng khay giữ ngọt
+              </p>
+            </div>
+            <div className="py-3 border-b last:border-b-0 sm:border-b-0 border-light-outline-variant">
+              <span className="font-label text-label-sm text-ocean-blue flex items-center gap-1 font-bold">
+                <StoreIcon name="videocam" className="text-[16px] shrink-0" />{' '}
+                Quay video thực tế
+              </span>
+              <p className="font-body text-body-sm text-muted mt-0.5 sm:mt-1">
+                Gửi video khay hàng thực tế &amp; báo giá qua Zalo
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="fresh-arrivals" className="border-b border-light-outline-variant bg-white">
+        <div className="mx-auto max-w-7xl px-4 py-5 lg:px-8">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-light-outline-variant">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 id="fresh-arrivals" className="text-sm sm:text-base font-semibold text-light-primary">
+                Hải sản mới về
+              </h2>
+            </div>
+            <span className="text-xs sm:text-body-sm text-light-on-surface/55 font-body shrink-0">
+              Ghe về sáng nay
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-x-5 lg:grid-cols-3 divide-y lg:divide-y-0 divide-light-outline-variant py-2">
+            {heroSpotlightProducts.map((item) => (
+              <Link
+                key={item.id}
+                href={getProductRoutePath(item)}
+                onNavigate={(e) => {
+                  e.preventDefault();
+                  navigateToProduct(item);
+                }}
+                title={item.seoTitle || item.name}
+                className="py-2.5 flex items-center justify-between gap-2.5 sm:gap-3 hover:bg-sky-50/50 rounded px-1 -mx-1 transition-colors"
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <Image
+                    src={item.image}
+                    unoptimized={!item.image.startsWith('/') || item.image.startsWith('//')}
+                    alt={item.seoAlt || item.name}
+                    title={item.seoTitle || item.name}
+                    width={44}
+                    height={44}
+                    loading="eager"
+                    decoding="async"
+                    className="w-11 h-11 rounded object-cover border border-light-outline-variant shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <span className="font-label text-xs sm:text-label-md text-light-primary font-bold block truncate hover:text-accent">
+                      {item.name}
+                    </span>
+                    <span className="block text-[11px] sm:text-body-sm text-light-on-surface/60 truncate">
+                      {item.subtitle}
+                    </span>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="font-headline text-xs sm:text-title-sm font-bold text-accent block whitespace-nowrap">
+                    {formatProductPrice(item)}
+                  </span>
+                  <span className="block text-[11px] sm:text-body-sm text-light-on-surface/50 whitespace-nowrap">
+                    {item.mobileUnit || item.unit}
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+
+          <div className="border-t border-light-outline-variant pt-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <StoreIcon name="call" className="text-light-primary text-[18px] shrink-0" />
+              <span className="font-label text-xs sm:text-label-sm text-light-primary font-semibold truncate">
+                Báo giá sỉ &amp; lẻ: {STORE_PHONE_DISPLAY}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => scrollToSection('catalog')}
+              className="text-ocean-blue font-label text-xs sm:text-label-sm font-bold hover:underline cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              Xem tất cả →
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Content & Product Catalog Grid Section */}
+      <main
+        id="catalog"
+        className="max-w-7xl mx-auto px-4 lg:px-8 py-8 w-full flex-1"
+      >
+        {/* Semantic SEO Breadcrumb Navigation */}
+        <nav
+          aria-label="Breadcrumb"
+          className="mb-5 text-body-sm text-light-on-surface/65 flex flex-wrap items-center gap-1.5"
+        >
+          <span className="inline-flex items-center gap-1">
+            <a
+              href="#top"
+              title="Trang chủ Hải Sản Yến Hải"
+              className="hover:text-light-primary font-semibold"
+            >
+              <span>Trang chủ Hải Sản Yến Hải</span>
+            </a>
+          </span>
+          <span>/</span>
+          <span className="inline-flex items-center gap-1">
+            <a
+              href="#catalog"
+              title="Hải Sản Biển Hoằng Tiến - Tỉnh Thanh Hóa"
+              className="text-light-primary font-bold"
+            >
+              <span>
+                Hải Sản Biển {STORE_ADDRESS} ({products.length} mặt hàng)
+              </span>
+            </a>
+          </span>
+        </nav>
+
+        {/* Mobile Search Input (visible on small screens) */}
+        <div className="md:hidden mb-5">
+          <form role="search" onSubmit={handleSearchSubmit} className="flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <input
+                type="text"
+                inputMode="search"
+                enterKeyHint="search"
+                id="catalogMobileSearch"
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                placeholder="Tìm bề bề, nõn tôm, mực ống, cá thu..."
+                aria-label="Tìm kiếm hải sản trên di động"
+                className="w-full pl-9 pr-8 py-2.5 rounded-DEFAULT border border-light-outline-variant bg-white text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary"
+              />
+              <StoreIcon name="search" className="absolute left-3 top-3 text-light-on-surface/45 text-[18px] pointer-events-none" />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-2.5 top-2.5 w-6 h-6 rounded-sm bg-slate-200 text-light-primary flex items-center justify-center cursor-pointer"
+                >
+                  <StoreIcon name="close" className="text-[14px]" />
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2.5 rounded-DEFAULT bg-light-primary text-white font-label text-xs font-bold shrink-0 cursor-pointer"
+            >
+              Tìm
+            </button>
+          </form>
+        </div>
+
+        {/* Section Title & Sort Select */}
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+          <div>
+            <h2 className="font-headline text-headline-lg-mobile sm:text-headline-lg text-light-primary font-bold">
+              Danh Mục Hải Sản Thực Tế Tại Vựa ({products.length} Món)
+            </h2>
+            <p className="font-body text-body-md text-light-on-surface/70">
+              Hình ảnh &amp; video quay thực tế tại vựa Hải Sản Yến Hải ({STORE_ADDRESS}) — Chọn món nhận báo giá nhanh qua SĐT/Zalo{' '}
+              <a
+                href={`tel:${STORE_PHONE}`}
+                className="font-bold text-light-primary underline"
+              >
+                {STORE_PHONE_DISPLAY}
+              </a>
+              .
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="sortSelect"
+              className="text-body-sm text-light-on-surface/60 font-body"
+            >
+              Sắp xếp:
+            </label>
+            <select
+              id="sortSelect"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              className="py-1.5 px-3 rounded-DEFAULT border border-light-outline-variant bg-white text-body-sm font-label focus:ring-1 focus:ring-light-primary"
+            >
+              <option value="featured">Nổi bật nhất</option>
+              <option value="rating-desc">Đánh giá cao nhất</option>
+            </select>
+          </div>
+        </div>
+
+        {/* The 3 Pillar Keyword Cards (Filter + Crawlable Category Landing Links) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+          <div
+            className={`p-4 rounded-md text-left transition-all flex items-start gap-3 border ${
+              selectedCategory === 'fresh'
+                ? 'bg-sea-mist border-ocean-blue ring-1 ring-ocean-blue'
+                : 'bg-white border-light-outline-variant hover:bg-sea-mist'
+            }`}
+          >
+            <StoreIcon name="sailing" className="text-2xl text-ocean-blue shrink-0" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedCategory(selectedCategory === 'fresh' ? 'all' : 'fresh')
+                }
+                className="font-label text-label-md font-bold text-light-primary text-left hover:underline cursor-pointer block w-full"
+              >
+                Nhóm Hải Sản Tươi Trong Ngày
+              </button>
+              <p className="font-body text-body-sm text-muted">
+                Gồm: <strong>Mực ống biển tươi</strong>,{' '}
+                <strong>Cá thu phấn cắt khoanh giữa</strong>,{' '}
+                <strong>Bạch tuộc tươi</strong>, <strong>Tôm biển tươi</strong>,{' '}
+                <strong>Bề bề nõn mới hấp</strong>.
+              </p>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedCategory(selectedCategory === 'fresh' ? 'all' : 'fresh')
+                  }
+                  className="text-xs font-label font-semibold text-ocean-blue hover:underline cursor-pointer"
+                >
+                  {selectedCategory === 'fresh' ? '✓ Đang lọc tại đây' : 'Lọc nhanh tại đây'}
+                </button>
+                <Link
+                  href="/danh-muc/hai-san-tuoi-song"
+                  onNavigate={(e) => {
+                    e.preventDefault();
+                    navigateToPath('/danh-muc/hai-san-tuoi-song');
+                  }}
+                  className="text-xs underline font-bold text-light-primary"
+                >
+                  Xem chuyên mục →
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          <div
+            className={`p-4 rounded-md text-left transition-all flex items-start gap-3 border ${
+              selectedCategory === 'frozen'
+                ? 'bg-sea-mist border-ocean-blue ring-1 ring-ocean-blue'
+                : 'bg-white border-light-outline-variant hover:bg-sea-mist'
+            }`}
+          >
+            <StoreIcon name="ac_unit" className="text-2xl text-ocean-blue shrink-0" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedCategory(
+                    selectedCategory === 'frozen' ? 'all' : 'frozen'
+                  )
+                }
+                className="font-label text-label-md font-bold text-light-primary text-left hover:underline cursor-pointer block w-full"
+              >
+                Nhóm Bề Bề Nõn, Nõn Tôm &amp; Cấp Đông Sâu
+              </button>
+              <p className="font-body text-body-sm text-muted">
+                Gồm: <strong>Bề bề bóc nõn Full Trứng</strong>,{' '}
+                <strong>Nõn tôm biển hấp bóc sẵn</strong>,{' '}
+                <strong>Bề bề nõn đóng khay VIP 500g</strong>.
+              </p>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedCategory(
+                      selectedCategory === 'frozen' ? 'all' : 'frozen'
+                    )
+                  }
+                  className="text-xs font-label font-semibold text-ocean-blue hover:underline cursor-pointer"
+                >
+                  {selectedCategory === 'frozen' ? '✓ Đang lọc tại đây' : 'Lọc nhanh tại đây'}
+                </button>
+                <Link
+                  href="/danh-muc/hai-san-dong-lanh"
+                  onNavigate={(e) => {
+                    e.preventDefault();
+                    navigateToPath('/danh-muc/hai-san-dong-lanh');
+                  }}
+                  className="text-xs underline font-bold text-light-primary"
+                >
+                  Xem chuyên mục →
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          <div
+            className={`p-4 rounded-md text-left transition-all flex items-start gap-3 border ${
+              selectedCategory === 'dried'
+                ? 'bg-sea-mist border-ocean-blue ring-1 ring-ocean-blue'
+                : 'bg-white border-light-outline-variant hover:bg-sea-mist'
+            }`}
+          >
+            <StoreIcon name="wb_sunny" className="text-2xl text-ocean-blue shrink-0" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedCategory(selectedCategory === 'dried' ? 'all' : 'dried')
+                }
+                className="font-label text-label-md font-bold text-light-primary text-left hover:underline cursor-pointer block w-full"
+              >
+                Nhóm Hải Sản Khô Phơi Nắng
+              </button>
+              <p className="font-body text-body-sm text-muted">
+                Gồm: <strong>Cá khô rút xương phơi nắng tự nhiên</strong>,{' '}
+                <strong>hút chân không lịch sự</strong>, không chất bảo quản làm quà biếu.
+              </p>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedCategory(selectedCategory === 'dried' ? 'all' : 'dried')
+                  }
+                  className="text-xs font-label font-semibold text-ocean-blue hover:underline cursor-pointer"
+                >
+                  {selectedCategory === 'dried' ? '✓ Đang lọc tại đây' : 'Lọc nhanh tại đây'}
+                </button>
+                <Link
+                  href="/danh-muc/hai-san-kho"
+                  onNavigate={(e) => {
+                    e.preventDefault();
+                    navigateToPath('/danh-muc/hai-san-kho');
+                  }}
+                  className="text-xs underline font-bold text-light-primary"
+                >
+                  Xem chuyên mục →
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Active Search Feedback Bar */}
+        {searchQuery.trim() && (
+          <div className="mb-5 px-4 py-3 rounded-lg bg-sky-50 border border-sky-200 flex flex-wrap items-center justify-between gap-2 text-sm">
+            <div className="flex items-center gap-2 text-light-primary">
+              <StoreIcon name="manage_search" className="text-ocean-blue text-[20px]" />
+              <span>
+                Tìm thấy <strong>{filteredProducts.length}</strong> sản phẩm cho từ khóa{' '}
+                <strong>&quot;{searchQuery}&quot;</strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedCategory('all');
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded bg-white border border-sky-300 text-light-primary hover:bg-sky-100 font-label text-xs font-bold cursor-pointer"
+            >
+              <StoreIcon name="close" className="text-[14px]" />
+              <span>Xóa tìm kiếm</span>
+            </button>
+          </div>
+        )}
+
+        {/* Empty filter state */}
+        {filteredProducts.length === 0 ? (
+          <div className="bg-white rounded-lg border border-light-outline-variant p-8 sm:p-12 text-center my-6">
+            <StoreIcon name="search_off" className="text-[48px] text-light-outline" />
+            <h3 className="font-headline text-title-lg font-bold text-light-primary mt-2">
+              Không tìm thấy mặt hàng phù hợp với &quot;{searchQuery}&quot;
+            </h3>
+            <p className="font-body text-body-md text-light-on-surface/65 mt-1 max-w-md mx-auto">
+              Thử gõ từ khóa khác (có dấu hoặc không dấu như &quot;muc ong&quot;, &quot;be be&quot;, &quot;ca thu&quot;) hoặc chọn nhanh bên dưới.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2 mt-4">
+              {QUICK_SEARCH_KEYWORDS.map((kw) => (
+                <button
+                  key={kw}
+                  type="button"
+                  onClick={() => handleSelectQuickKeyword(kw)}
+                  className="px-3 py-1.5 rounded-sm bg-light-surface-container hover:bg-light-primary hover:text-white text-light-primary font-label text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  {kw}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap justify-center gap-3 mt-5">
+              {selectedCategory !== 'all' && allQueryMatches.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  className="px-5 py-2.5 rounded-DEFAULT bg-accent text-white font-label text-label-md font-bold cursor-pointer"
+                >
+                  Tìm trong tất cả danh mục ({allQueryMatches.length} món)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedCategory('all');
+                }}
+                className="px-5 py-2.5 rounded-DEFAULT bg-light-primary text-white font-label text-label-md cursor-pointer"
+              >
+                Xem tất cả sản phẩm
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* Product Grid */
+          <div
+            id="productGrid"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"
+          >
+            {filteredProducts.map((product, idx) => {
+              const leftBadgeBg =
+                product.category === 'fresh'
+                  ? 'bg-fresh-green'
+                  : product.category === 'frozen'
+                  ? 'bg-sky-600'
+                  : 'bg-amber-600';
+
+              const rightBadgeClasses =
+                product.badgeRightStyle === 'coral'
+                  ? 'bg-white text-accent'
+                  : product.badgeRightStyle === 'emerald'
+                  ? 'bg-emerald-50 text-emerald-800'
+                  : product.badgeRightStyle === 'sky'
+                  ? 'bg-sky-50 text-sky-800'
+                  : 'bg-amber-50 text-amber-900';
+
+              return (
+                <article
+                  key={product.id}
+                  id={product.slug || `product-${product.id}`}
+                  data-category={product.category}
+                  className="product-card bg-white rounded-md border border-light-outline-variant overflow-hidden hover:shadow-sm transition-all duration-150 flex flex-col group"
+                >
+                  <figure className="relative w-full h-56 overflow-hidden bg-light-surface-container m-0">
+                    <Link
+                      href={getProductRoutePath(product)}
+                      onNavigate={(e) => {
+                        e.preventDefault();
+                        navigateToProduct(product);
+                      }}
+                      title={product.seoTitle || product.name}
+                      className="block w-full h-full"
+                    >
+                      <ResilientImage
+                        src={product.image}
+                        alt={product.seoAlt || product.name}
+                        title={product.seoTitle || product.name}
+                        width={600}
+                        height={450}
+                        loading={idx < 4 ? 'eager' : 'lazy'}
+                        className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                      />
+                    </Link>
+                    <figcaption className="sr-only">
+                      {product.seoAlt || `${product.name} - ${formatProductPrice(product)} ${product.unit} tại Hải Sản Yến Hải (${STORE_ADDRESS})`}
+                    </figcaption>
+
+                    <span
+                      className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded-sm ${leftBadgeBg} text-white font-label text-[11px] font-semibold shadow-xs flex items-center gap-1 max-w-[52%] truncate pointer-events-none`}
+                    >
+                      {product.badgeLeftIcon ? (
+                        <StoreIcon name={product.badgeLeftIcon} className="text-[13px] shrink-0" />
+                      ) : (
+                        <span className="w-1.5 h-1.5 rounded-sm bg-white animate-pulse shrink-0"></span>
+                      )}
+                      <span className="truncate">{product.badgeLeft}</span>
+                    </span>
+                    <span
+                      className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded ${rightBadgeClasses} font-label text-[11px] font-bold shadow-xs max-w-[44%] truncate pointer-events-none`}
+                    >
+                      {product.badgeRight}
+                    </span>
+
+                    {product.videoUrl && (
+                      <Link
+                        href={getProductRoutePath(product)}
+                        onNavigate={(e) => {
+                          e.preventDefault();
+                          navigateToProduct(product);
+                        }}
+                        title={`Xem video quay thực tế ${product.name}`}
+                        className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded bg-accent/95 hover:bg-accent text-white font-label text-[11px] font-bold flex items-center gap-1 shadow-xs transition-colors"
+                      >
+                        <StoreIcon name="play_circle" className="text-[14px]" />
+                        <span>Video thực tế</span>
+                      </Link>
+                    )}
+
+                    <Link
+                      href={getProductRoutePath(product)}
+                      onNavigate={(e) => {
+                        e.preventDefault();
+                        navigateToProduct(product);
+                      }}
+                      title={`Xem trang chi tiết và chọn quy cách ${product.name}`}
+                      className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded bg-light-primary/85 hover:bg-light-primary text-white font-label text-[11px] flex items-center gap-1 transition-colors"
+                    >
+                      <StoreIcon name="visibility" className="text-[14px]" />
+                      <span>Chi tiết &amp; Quy cách</span>
+                    </Link>
+                  </figure>
+
+                  <div className="p-4 flex-1 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between text-body-sm text-light-on-surface/60 mb-1">
+                        <span className="truncate pr-1">{product.subtitle}</span>
+                        <span className="text-emerald-700 font-semibold flex items-center gap-0.5 text-xs shrink-0">
+                          <StoreIcon name="verified" className="text-[14px]" />{' '}
+                          Loại 1
+                        </span>
+                      </div>
+                      <h3 className="font-title text-title-md text-light-primary font-bold group-hover:text-accent transition-colors">
+                        <Link
+                          href={getProductRoutePath(product)}
+                          onNavigate={(e) => {
+                            e.preventDefault();
+                            navigateToProduct(product);
+                          }}
+                          title={product.seoTitle || product.name}
+                          className="block text-left hover:text-accent"
+                        >
+                          {product.name}
+                        </Link>
+                      </h3>
+                      <p className="font-body text-body-sm text-light-on-surface/70 mt-1 line-clamp-2">
+                        {product.description}
+                      </p>
+                      {product.bestDishes && product.bestDishes.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-2">
+                          {product.bestDishes.slice(0, 2).map((dish) => (
+                            <span
+                              key={dish}
+                              className="px-2 py-0.5 rounded bg-light-surface-container text-[11px] font-label text-light-primary/80"
+                            >
+                              {dish}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-light-outline-variant">
+                      <div className="flex items-baseline justify-between mb-3">
+                        <div>
+                          <span className="text-accent font-headline text-title-md font-bold">
+                            {formatProductPrice(product)}
+                          </span>
+                        </div>
+                        <span className="text-body-sm text-light-on-surface/50">
+                          {product.unit}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleAddProductToCart(product)}
+                          title={`Thêm ${product.name} vào giỏ hàng`}
+                          className="w-full py-2 px-2 rounded-DEFAULT bg-light-primary-container text-light-primary font-label text-label-md hover:bg-light-primary hover:text-white transition-colors duration-150 flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <StoreIcon name="add_shopping_cart" className="text-[18px]" />
+                          <span>Thêm giỏ</span>
+                        </button>
+                        <Link
+                          href={getProductRoutePath(product)}
+                          onNavigate={(e) => {
+                            e.preventDefault();
+                            navigateToProduct(product);
+                          }}
+                          title={`Xem trang chi tiết ${product.name}`}
+                          className="w-full py-2 px-2 rounded-DEFAULT bg-accent hover:bg-accent-hover text-white font-label text-label-md transition-colors duration-150 flex items-center justify-center gap-1"
+                        >
+                          <span>Xem chi tiết</span>
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+
+            {/* Custom Consultation & Wholesale Quote Card */}
+            <article className="bg-light-primary text-white rounded-md p-6 flex flex-col justify-between shadow-sm">
+              <div>
+                <span className="px-2.5 py-1 rounded-sm bg-white/20 text-white font-label text-label-sm inline-block mb-3">
+                  Vựa biển {STORE_ADDRESS}
+                </span>
+                <h3 className="font-headline text-title-lg font-bold text-white mb-2">
+                  Cần Hải Sản Gì, Yến Hải Cũng Có!
+                </h3>
+                <p className="font-body text-body-sm text-white/80 leading-relaxed">
+                  Nhận cung cấp sỉ &amp; lẻ Bề bề nõn trứng, Nõn tôm biển, Tôm bộp tươi, Mực ống, Cá thu khoanh, Bạch tuộc, Cá khô cho nhà hàng, quán ăn, gia đình và khách du lịch biển Hải Tiến - Hoằng Tiến với giá tận gốc.
+                </p>
+
+                <ul className="mt-4 space-y-2 text-body-sm text-white/90">
+                  <li className="flex items-center gap-2">
+                    <StoreIcon name="check_circle" className="text-emerald-400 text-[18px]" />
+                    <span>Quay video trực tiếp khay hàng gửi qua Zalo</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <StoreIcon name="check_circle" className="text-emerald-400 text-[18px]" />
+                    <span>Hỗ trợ làm sạch, đóng khay, hút chân không</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <StoreIcon name="check_circle" className="text-emerald-400 text-[18px]" />
+                    <span>Bao ăn 1 đổi 1 nếu không đúng chất lượng</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-white/20 space-y-2">
+                <a
+                  href={`tel:${STORE_PHONE}`}
+                  title={`Gọi Hotline Hải Sản Yến Hải ${STORE_PHONE_DISPLAY}`}
+                  className="w-full py-2.5 px-3 rounded-DEFAULT bg-fresh-green hover:bg-fresh-green/90 text-white font-label text-label-md flex items-center justify-center gap-2 shadow"
+                >
+                  <StoreIcon name="call" className="text-[18px]" />
+                  <span>Gọi Hotline: {STORE_PHONE_DISPLAY}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setConsultModalTopic('Báo giá sỉ & lẻ Yến Hải')}
+                  className="w-full py-2 px-3 rounded-DEFAULT bg-white/10 hover:bg-white/20 border border-white/30 text-white font-label text-label-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <StoreIcon name="chat" className="text-[18px]" />
+                  <span>Nhắn Zalo / Facebook</span>
+                </button>
+              </div>
+            </article>
+          </div>
+        )}
+
+        {/* Real Fishery Videos Showcase Section (All 6 Real Videos) */}
+        <section
+          id="videoSection"
+          aria-labelledby="videoShowcaseHeading"
+          className="mt-12 pt-8 border-t border-light-outline-variant"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-label font-bold text-accent uppercase tracking-wider">
+                <span className="w-2 h-2 rounded-sm bg-accent animate-pulse"></span>
+                Video thực tế 100% không chỉnh sửa tại vựa
+              </span>
+              <h2
+                id="videoShowcaseHeading"
+                className="font-headline text-headline-md text-light-primary font-bold mt-0.5"
+              >
+                Video Quay Trực Tiếp Hải Sản Tại Vựa Yến Hải ({REAL_VIDEOS.length} Video)
+              </h2>
+              <p className="font-body text-body-md text-light-on-surface/70 mt-1">
+                Xem trực tiếp chất lượng Bề bề bóc nõn full trứng, Nõn tôm biển hấp bóc sẵn và Tôm biển tươi đóng hộp vừa lên tại {STORE_ADDRESS}.
+              </p>
+            </div>
+            <a
+              href={STORE_ZALO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2 rounded-DEFAULT bg-ocean-blue hover:bg-ocean-blue/90 text-white font-label text-label-sm font-bold flex items-center gap-1.5 shadow-xs"
+            >
+              <StoreIcon name="videocam" className="text-[18px]" />
+              <span>Nhận thêm video qua Zalo {STORE_PHONE_DISPLAY}</span>
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {REAL_VIDEOS.map((vid) => {
+              const linkedProduct =
+                products.find((p) => p.id === vid.productId) || products[0];
+
+              return (
+                <article
+                  key={vid.id}
+                  className="bg-white rounded-lg border border-light-outline-variant overflow-hidden shadow-xs hover:shadow-sm transition-shadow flex flex-col"
+                >
+                  <div className="relative aspect-[4/3] bg-slate-950 overflow-hidden">
+                    <video
+                      src={vid.videoUrl}
+                      poster={vid.thumbnailUrl}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-sm bg-accent text-white font-label text-[11px] font-bold shadow-xs pointer-events-none">
+                      {vid.badge}
+                    </span>
+                  </div>
+
+                  <div className="p-4 flex-1 flex flex-col justify-between">
+                    <div>
+                      <h3 className="font-title text-title-sm font-bold text-light-primary">
+                        {vid.title}
+                      </h3>
+                      <p className="font-body text-body-sm text-light-on-surface/70 mt-1">
+                        {vid.description}
+                      </p>
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-light-outline-variant flex items-center justify-between gap-2">
+                      <span className="font-headline text-label-lg font-bold text-accent">
+                        Giá: Liên hệ
+                      </span>
+                      <Link
+                        href={getProductRoutePath(linkedProduct)}
+                        onNavigate={(e) => {
+                          e.preventDefault();
+                          navigateToProduct(linkedProduct);
+                        }}
+                        className="px-3.5 py-1.5 rounded-DEFAULT bg-light-primary hover:bg-light-primary/90 text-white font-label text-label-sm font-semibold"
+                      >
+                        Xem chi tiết →
+                      </Link>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* High-Conversion Combo Packages Strip */}
+        <section
+          id="comboSection"
+          aria-labelledby="comboHeading"
+          className="mt-12 pt-8 border-t border-light-outline-variant"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+            <div>
+              <span className="text-xs font-label font-bold text-accent uppercase tracking-wider">
+                Đặt theo mâm tiệc gia đình &amp; thùng quà biếu
+              </span>
+              <h2
+                id="comboHeading"
+                className="font-headline text-headline-md text-light-primary font-bold mt-0.5"
+              >
+                Combo Hải Sản Tuyển Chọn Tại Vựa (Đóng Thùng Giữ Lạnh)
+              </h2>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {COMBO_PACKAGES.map((combo) => (
+              <article
+                key={combo.id}
+                className="bg-white rounded-lg border border-light-outline-variant p-5 shadow-xs hover:shadow-sm transition-shadow flex flex-col sm:flex-row gap-5"
+              >
+                <figure className="relative w-full sm:w-44 h-44 rounded-md overflow-hidden bg-light-surface-container shrink-0 m-0">
+                  <ResilientImage
+                    src={combo.image}
+                    alt={`${combo.title} - Hải Sản Yến Hải ${STORE_ADDRESS}`}
+                    title={`${combo.title} - ${formatProductPrice(combo)}`}
+                    width={320}
+                    height={320}
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute top-2 left-2 px-2.5 py-1 rounded bg-light-primary/90 text-white font-label text-label-sm font-bold shadow-xs">
+                    {combo.saveBadge}
+                  </span>
+                </figure>
+                <div className="flex-1 flex flex-col justify-between">
+                  <div>
+                    <span className="text-xs font-label text-ocean-blue font-semibold">
+                      {combo.tag}
+                    </span>
+                    <h3 className="font-headline text-title-lg font-bold text-light-primary mt-0.5">
+                      {combo.title}
+                    </h3>
+                    <p className="text-body-sm text-light-on-surface/70 mt-1">
+                      {combo.subtitle}
+                    </p>
+                    <ul className="mt-2.5 space-y-1 text-body-sm text-light-on-surface">
+                      {combo.itemsIncluded.map((line) => (
+                        <li key={line} className="flex items-center gap-1.5">
+                          <StoreIcon name="check_circle" className="text-fresh-green text-[16px]" />
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-light-outline-variant flex items-center justify-between gap-3">
+                    <div>
+                      <span className="font-headline text-title-lg font-bold text-accent">
+                        {formatProductPrice(combo)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCart((prev) =>
+                          addCartItem(prev, {
+                            productId: 99,
+                            name: combo.title,
+                            price: combo.price,
+                            img: combo.image,
+                            unit: '/ combo',
+                            prepNote: 'Đóng thùng xốp giữ lạnh tiêu chuẩn'
+                          })
+                        );
+                        setIsCartOpen(true);
+                      }}
+                      className="px-4 py-2 rounded-DEFAULT bg-accent hover:bg-accent-hover text-white font-label text-label-md font-bold shadow-xs cursor-pointer whitespace-nowrap"
+                    >
+                      Đặt Combo Ngay
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* Customer Reviews & FAQ Section for SEO Authority & Conversion */}
+        <section
+          id="faqSection"
+          aria-labelledby="seoReviewFaqHeading"
+          className="mt-12 pt-8 border-t border-light-outline-variant grid grid-cols-1 lg:grid-cols-12 gap-8"
+        >
+          {/* Left 5 cols: Verified Customer Reviews */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <span className="text-xs font-label font-bold text-fresh-green uppercase tracking-wider">
+                  Khách hàng thực tế phản hồi
+                </span>
+                <h2
+                  id="seoReviewFaqHeading"
+                  className="font-headline text-headline-md text-light-primary font-bold mt-0.5"
+                >
+                  Đánh Giá Về Hải Sản Yến Hải
+                </h2>
+              </div>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-amber-50 border border-amber-200 text-amber-800 font-label text-xs font-bold">
+                <span>★ 5.0</span>
+                <span className="font-normal text-light-on-surface/70">
+                  ({CUSTOMER_REVIEWS.length} phản hồi)
+                </span>
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {CUSTOMER_REVIEWS.map((rev) => (
+                <article
+                  key={rev.id}
+                  className="bg-white p-4 rounded-lg border border-light-outline-variant shadow-xs"
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="font-label text-label-md font-bold text-light-primary">
+                      <span>{rev.author}</span>{' '}
+                      <span className="font-normal text-xs text-light-on-surface/60">
+                        ({rev.location})
+                      </span>
+                    </div>
+                    <div className="text-gold-star flex items-center text-xs font-bold">
+                      ★★★★★
+                    </div>
+                  </div>
+                  <p className="text-xs font-label text-ocean-blue font-semibold mb-1">
+                    Đã mua: {rev.productBought}
+                  </p>
+                  <p className="font-body text-body-sm text-light-on-surface/80 leading-relaxed">
+                    &ldquo;{rev.comment}&rdquo;
+                  </p>
+                </article>
+              ))}
+            </div>
+          </div>
+
+          {/* Right 7 cols: FAQ */}
+          <div className="lg:col-span-7 space-y-4">
+            <div>
+              <span className="text-xs font-label font-bold text-ocean-blue uppercase tracking-wider">
+                Giải đáp thắc mắc &amp; Chính sách vận chuyển
+              </span>
+              <h2 className="font-headline text-headline-md text-light-primary font-bold mt-0.5">
+                Câu Hỏi Thường Gặp Khi Đặt Hải Sản
+              </h2>
+            </div>
+
+            <div className="space-y-3">
+              {SEO_FAQS.map((faq) => (
+                <div
+                  key={faq.question}
+                  className="bg-white p-4 rounded-lg border border-light-outline-variant shadow-xs"
+                >
+                  <h3 className="font-title text-title-sm font-bold text-light-primary flex items-start gap-2">
+                    <StoreIcon name="help" className="text-accent text-[18px] shrink-0 mt-0.5" />
+                    <span>{faq.question}</span>
+                  </h3>
+                  <div className="mt-1.5 pl-6 font-body text-body-sm text-light-on-surface/75 leading-relaxed">
+                    <p>{faq.answer}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Cẩm Nang Chọn Hải Sản & Kinh Nghiệm E-E-A-T Section (Internal Links Hub) */}
+        <section
+          id="guideSection"
+          aria-labelledby="guideSectionHeading"
+          className="mt-12 pt-8 border-t border-light-outline-variant"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+            <div>
+              <span className="text-xs font-label font-bold text-ocean-blue uppercase tracking-wider">
+                Chia sẻ kinh nghiệm thực tế từ {SEO_AUTHOR.name}
+              </span>
+              <h2
+                id="guideSectionHeading"
+                className="font-headline text-headline-md text-light-primary font-bold mt-0.5"
+              >
+                Cẩm Nang Chọn Mua &amp; Bảo Quản Hải Sản Biển Chuẩn Vựa
+              </h2>
+            </div>
+            <Link
+              href="/cam-nang"
+              onNavigate={(e) => {
+                e.preventDefault();
+                navigateToPath('/cam-nang');
+              }}
+              className="px-4 py-2 rounded-DEFAULT bg-light-surface-container hover:bg-light-primary hover:text-white text-light-primary font-label text-xs sm:text-label-sm font-bold border border-light-outline-variant transition-colors"
+            >
+              Xem tất cả cẩm nang →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {SEO_ARTICLES.map((art) => {
+              const artPath = getArticleRoutePath(art);
+              return (
+                <article
+                  key={art.slug}
+                  className="bg-white rounded-lg border border-light-outline-variant overflow-hidden shadow-xs hover:shadow-sm transition-all flex flex-col group"
+                >
+                  <Link
+                    href={artPath}
+                    onNavigate={(e) => {
+                      e.preventDefault();
+                      navigateToPath(artPath);
+                    }}
+                    className="block relative h-44 bg-light-surface-container overflow-hidden"
+                  >
+                    <ResilientImage
+                      src={art.image}
+                      alt={art.imageAlt}
+                      title={art.title}
+                      width={600}
+                      height={450}
+                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                    />
+                  </Link>
+                  <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                    <div>
+                      <span className="text-[11px] font-label text-ocean-blue font-semibold">
+                        {art.readingTimeMinutes} phút đọc • {SEO_AUTHOR.name}
+                      </span>
+                      <h3 className="font-title text-title-sm font-bold text-light-primary mt-1 group-hover:text-accent transition-colors">
+                        <Link
+                          href={artPath}
+                          onNavigate={(e) => {
+                            e.preventDefault();
+                            navigateToPath(artPath);
+                          }}
+                        >
+                          {art.title}
+                        </Link>
+                      </h3>
+                      <p className="font-body text-xs sm:text-body-sm text-light-on-surface/75 mt-1.5 line-clamp-2">
+                        {art.excerpt}
+                      </p>
+                    </div>
+                    <Link
+                      href={artPath}
+                      onNavigate={(e) => {
+                        e.preventDefault();
+                        navigateToPath(artPath);
+                      }}
+                      className="text-xs font-label font-bold text-accent hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>Đọc hướng dẫn chi tiết →</span>
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Google Maps Location & Directions Section (#mapSection) */}
+        <section
+          id="mapSection"
+          aria-labelledby="mapSectionHeading"
+          className="mt-10 sm:mt-12 pt-6 sm:pt-8 border-t border-light-outline-variant"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5 sm:mb-6">
+            <div className="min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-xs font-label font-bold text-fresh-green uppercase tracking-wider">
+                <StoreIcon name="location_on" className="text-[16px] shrink-0" />
+                Vị trí thực tế &amp; Chỉ đường đến Vựa Hải Sản Yến Hải
+              </span>
+              <h2
+                id="mapSectionHeading"
+                className="font-headline text-[19px] leading-snug sm:text-headline-md text-light-primary font-bold mt-1 text-balance"
+              >
+                Bản Đồ Vị Trí: Gần Trường Tiểu Học Xã Hoằng Trường — {STORE_ADDRESS}
+              </h2>
+              <p className="font-body text-body-sm sm:text-body-md text-light-on-surface/75 mt-1.5 leading-relaxed">
+                Vựa nằm{' '}
+                <strong className="text-light-primary">
+                  gần Trường Tiểu học xã Hoằng Trường
+                </strong>{' '}
+                — <strong className="text-light-primary">{STORE_ADDRESS}</strong>. Quý khách có thể đến tận nơi xem hải sản ghe về hoặc liên hệ Hotline/Zalo{' '}
+                <a
+                  href={`tel:${STORE_PHONE}`}
+                  className="font-bold text-accent underline tabular-nums"
+                >
+                  {STORE_PHONE_DISPLAY}
+                </a>{' '}
+                để nhận ship tận nhà.
+              </p>
+            </div>
+            <a
+              href={STORE_GOOGLE_MAPS_DIRECT_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-DEFAULT bg-light-primary hover:bg-light-primary/90 text-white font-label text-label-sm font-bold flex items-center justify-center gap-1.5 shadow-xs shrink-0"
+            >
+              <StoreIcon name="directions" className="text-[18px]" />
+              <span>Mở Chỉ Đường Trên Google Maps</span>
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
+            {/* Left 5 Cols: Detailed Location & Landmark Card */}
+            <div className="lg:col-span-5 bg-white rounded-lg border border-light-outline-variant p-4 sm:p-6 shadow-xs flex flex-col justify-between space-y-4 sm:space-y-5 min-w-0">
+              <div className="space-y-3.5 sm:space-y-4">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-50 text-emerald-900 border border-emerald-200 font-label text-xs sm:text-label-sm font-bold">
+                  <StoreIcon name="schedule" className="text-[16px] text-fresh-green shrink-0" />
+                  <span>Mở cửa đón khách &amp; đóng hàng: 05:30 – 22:00</span>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="p-3 sm:p-3.5 rounded-lg bg-light-surface-container border border-light-outline-variant">
+                    <span className="block text-[11px] font-label font-bold uppercase tracking-wider text-ocean-blue">
+                      Điểm mốc định vị trên bản đồ
+                    </span>
+                    <p className="font-headline text-title-sm sm:text-title-md font-bold text-light-primary mt-0.5">
+                      Gần Trường Tiểu học xã Hoằng Trường
+                    </p>
+                    <p className="font-body text-body-sm text-light-on-surface/80 mt-1">
+                      <span>Thôn Trường Phúc, Xã Hoằng Tiến</span>,{' '}
+                      <span>Huyện Hoằng Hóa</span>,{' '}
+                      <span>Tỉnh Thanh Hóa</span>
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5 text-body-sm text-light-on-surface/85">
+                    <div className="flex items-start gap-2.5">
+                      <StoreIcon name="pin_drop" className="text-accent text-[20px] shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="text-light-primary block">
+                          Địa chỉ chi tiết:
+                        </strong>
+                        <span>{STORE_ADDRESS}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2.5">
+                      <StoreIcon name="call" className="text-fresh-green text-[20px] shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="text-light-primary block">
+                          Hotline / Zalo đón khách &amp; báo giá:
+                        </strong>
+                        <a
+                          href={`tel:${STORE_PHONE}`}
+                          className="text-accent font-bold tabular-nums hover:underline"
+                        >
+                          {STORE_PHONE_DISPLAY}
+                        </a>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2.5">
+                      <StoreIcon name="local_shipping" className="text-ocean-blue text-[20px] shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="text-light-primary block">
+                          Giao hàng &amp; Gửi xe toàn quốc:
+                        </strong>
+                        <span>
+                          Đóng thùng xốp ủ đá lạnh hút chân không giao nhanh nội tỉnh Thanh Hóa, gửi xe khách đi Hà Nội và các tỉnh lân cận trong ngày.
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-3.5 sm:pt-4 border-t border-light-outline-variant grid grid-cols-2 gap-2.5">
+                <a
+                  href={`tel:${STORE_PHONE}`}
+                  className="min-h-[44px] py-2.5 px-2 sm:px-3 rounded-DEFAULT bg-fresh-green hover:bg-fresh-green/90 text-white font-label text-xs sm:text-label-sm font-bold flex items-center justify-center gap-1.5 shadow-xs whitespace-nowrap"
+                >
+                  <StoreIcon name="call" className="text-[18px] shrink-0" />
+                  <span className="tabular-nums">{STORE_PHONE_DISPLAY}</span>
+                </a>
+                <a
+                  href={STORE_ZALO_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] py-2.5 px-2 sm:px-3 rounded-DEFAULT bg-ocean-blue hover:bg-ocean-blue/90 text-white font-label text-xs sm:text-label-sm font-bold flex items-center justify-center gap-1.5 shadow-xs whitespace-nowrap"
+                >
+                  <StoreIcon name="chat" className="text-[18px] shrink-0" />
+                  <span>Zalo Vị Trí</span>
+                </a>
+              </div>
+            </div>
+
+            {/* Right 7 Cols: Embedded Google Map Iframe */}
+            <div className="lg:col-span-7 bg-white rounded-lg border border-light-outline-variant overflow-hidden shadow-xs flex flex-col min-w-0">
+              <div className="px-3 sm:px-4 py-2.5 bg-light-surface-container border-b border-light-outline-variant flex items-center justify-between gap-2 text-xs font-label text-light-primary">
+                <span className="flex items-center gap-1.5 font-bold min-w-0">
+                  <StoreIcon name="map" className="text-accent text-[16px] shrink-0" />
+                  <span className="truncate">
+                    Google Maps: {STORE_LANDMARK}
+                  </span>
+                </span>
+                <span className="text-light-on-surface/60 shrink-0 hidden sm:inline">
+                  Thôn Trường Phúc, Xã Hoằng Tiến
+                </span>
+              </div>
+              <div className="relative flex-1 w-full h-[300px] sm:h-[420px]">
+                <iframe
+                  src={STORE_MAP_EMBED_URL}
+                  width="600"
+                  height="450"
+                  style={{ border: 0 }}
+                  allowFullScreen
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  title="Bản đồ vị trí Trường Tiểu học Hoằng Trường - Thôn Trường Phúc, Xã Hoằng Tiến, Huyện Hoằng Hóa, Tỉnh Thanh Hóa"
+                  className="w-full h-full block"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+        </>
+      )}
+
+      <QuickActions onRequestQuote={() => setConsultModalTopic('Tư vấn & Báo giá nhanh')} />
+
+      {/* Slide-Over Shopping Cart Drawer (Right) */}
+      <CartDrawer
+        isOpen={isCartOpen}
+        cart={cart}
+        onClose={() => setIsCartOpen(false)}
+        onUpdateQty={handleUpdateCartQty}
+        onClearCart={() => setCart([])}
+        onShowToast={showToast}
+      />
+
+      {/* Direct Consultation & Order Modal */}
+      <OrderConsultModal
+        isOpen={consultModalTopic !== null}
+        topic={consultModalTopic || 'Tư vấn nhanh'}
+        onClose={() => setConsultModalTopic(null)}
+        onCallbackSuccess={(phone) =>
+          showToast(`Đã ghi nhận SĐT ${phone}! Yến Hải (${STORE_PHONE_DISPLAY}) sẽ gọi báo giá ngay.`)
+        }
+      />
+
+      {/* Checkout Success Toast / Notification */}
+      <div
+        id="toastNotification"
+        role="status"
+        aria-live="polite"
+        className={`fixed top-4 left-3 right-3 sm:top-5 sm:max-w-sm z-50 bg-light-primary text-white px-4 py-3 rounded-lg shadow-sm border border-white/20 flex items-center gap-3 transition-all duration-300 ${
+          isCartOpen ? 'sm:left-5 sm:right-auto' : 'sm:left-auto sm:right-5'
+        } ${
+          toastMessage
+            ? 'translate-y-0 opacity-100'
+            : 'translate-y-[-100px] opacity-0 pointer-events-none'
+        }`}
+      >
+        <StoreIcon name="check_circle" className="text-fresh-green text-[24px] shrink-0" />
+        <div className="min-w-0">
+          <p id="toastMessage" className="font-label text-xs sm:text-label-md font-bold">
+            {toastMessage || 'Đã thêm vào giỏ hàng thành công!'}
+          </p>
+          <p className="font-body text-[11px] sm:text-body-sm text-white/80">
+            Bạn có thể mở giỏ hàng để gửi yêu cầu báo giá ngay.
+          </p>
+        </div>
+      </div>
+
+      {/* Footer */}
+      <footer className="bg-light-primary text-white mt-12 sm:mt-16 pt-10 sm:pt-12 pb-24 lg:pb-16 border-t border-white/10">
+        <div className="max-w-7xl mx-auto px-4 lg:px-8 grid grid-cols-1 md:grid-cols-4 gap-8">
+          {/* Brand & Mission */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-sm overflow-hidden bg-sea-deep border border-white/25 shadow-sm shrink-0">
+                <Image
+                  src="/logo.webp"
+                  alt="Logo Hải Sản Yến Hải"
+                  width={40}
+                  height={40}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover scale-[1.16]"
+                />
+              </div>
+              <span className="font-headline text-title-lg font-bold">
+                HẢI SẢN YẾN HẢI
+              </span>
+            </div>
+            <p className="font-body text-body-sm text-white/70 leading-relaxed">
+              Vựa Hải Sản Yến Hải ({STORE_ADDRESS}) chuyên bán buôn, bán lẻ đa dạng hải sản: Mực ống, Cá thu phấn, Bạch tuộc tươi, Tôm biển tươi, Nõn tôm hấp, Bề bề bóc nõn full trứng và Cá khô một nắng rút xương làm quà biếu.
+            </p>
+            <p className="font-label text-label-sm text-emerald-400 flex items-center gap-1 font-semibold">
+              <StoreIcon name="verified" className="text-[16px]" />{' '}
+              Bao ăn, bao tươi 1 đổi 1 tận nơi
+            </p>
+          </div>
+
+          {/* Pillar Categories & Guides */}
+          <div className="space-y-3">
+            <h2 className="font-headline text-label-lg font-bold text-white uppercase tracking-wider">
+              Danh Mục &amp; Cẩm Nang
+            </h2>
+            <ul className="space-y-2 text-body-sm text-white/80">
+              <li>
+                <Link
+                  href="/danh-muc/hai-san-tuoi-song"
+                  onNavigate={(e) => {
+                    e.preventDefault();
+                    navigateToPath('/danh-muc/hai-san-tuoi-song');
+                  }}
+                  className="hover:text-accent transition-colors text-left block"
+                >
+                  🦐 Hải sản tươi trong ngày (Mực ống, Cá thu, Bạch tuộc, Tôm biển)
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/danh-muc/hai-san-dong-lanh"
+                  onNavigate={(e) => {
+                    e.preventDefault();
+                    navigateToPath('/danh-muc/hai-san-dong-lanh');
+                  }}
+                  className="hover:text-sky-300 transition-colors text-left block"
+                >
+                  ❄️ Hải sản cấp đông VIP (Bề bề nõn full trứng, Nõn tôm biển)
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/danh-muc/hai-san-kho"
+                  onNavigate={(e) => {
+                    e.preventDefault();
+                    navigateToPath('/danh-muc/hai-san-kho');
+                  }}
+                  className="hover:text-amber-300 transition-colors text-left block"
+                >
+                  🦑 Hải sản khô phơi tự nhiên (Cá khô rút xương 1 nắng)
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/cam-nang"
+                  onNavigate={(e) => {
+                    e.preventDefault();
+                    navigateToPath('/cam-nang');
+                  }}
+                  className="text-sky-300 hover:underline font-semibold block"
+                >
+                  📖 Cẩm nang chọn mực &amp; bề bề chuẩn vựa
+                </Link>
+              </li>
+              <li>
+                <a
+                  href={`tel:${STORE_PHONE}`}
+                  className="text-accent hover:underline font-semibold"
+                >
+                  📦 Báo giá sỉ cho nhà hàng &amp; đại lý ({STORE_PHONE_DISPLAY})
+                </a>
+              </li>
+            </ul>
+          </div>
+
+          {/* Multi-Channel Contact */}
+          <div className="space-y-3">
+            <h2 className="font-headline text-label-lg font-bold text-white uppercase tracking-wider">
+              Thông Tin Liên Hệ &amp; Địa Chỉ
+            </h2>
+            <ul className="space-y-2 text-body-sm text-white/80">
+              <li className="flex items-center gap-2">
+                <StoreIcon name="call" className="text-fresh-green text-[18px]" />
+                <span>
+                  Hotline:{' '}
+                  <a
+                    href={`tel:${STORE_PHONE}`}
+                    className="text-white font-bold tabular-nums hover:underline"
+                  >
+                    {STORE_PHONE_DISPLAY}
+                  </a>
+                </span>
+              </li>
+              <li className="flex items-center gap-2">
+                <StoreIcon name="chat" className="text-ocean-blue text-[18px]" />
+                <span>
+                  Zalo đặt hàng:{' '}
+                  <a
+                    href={STORE_ZALO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-white font-bold tabular-nums hover:underline"
+                  >
+                    {STORE_PHONE_DISPLAY}
+                  </a>
+                </span>
+              </li>
+              <li className="flex items-center gap-2">
+                <StoreIcon name="thumb_up" className="text-sky-400 text-[18px]" />
+                <span>
+                  Facebook:{' '}
+                  <a
+                    href={STORE_FACEBOOK_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sky-300 font-bold hover:underline"
+                  >
+                    Hải Sản Yến Hải
+                  </a>
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <StoreIcon name="location_on" className="text-accent text-[18px] mt-0.5" />
+                <span>
+                  Địa chỉ:{' '}
+                  <a
+                    href="#mapSection"
+                    className="text-white font-bold hover:underline"
+                  >
+                    {STORE_ADDRESS}
+                  </a>{' '}
+                  (Khu vực Trường Tiểu học xã Hoằng Trường — Nhận gửi xe &amp; giao hàng toàn quốc)
+                </span>
+              </li>
+            </ul>
+          </div>
+
+          {/* Payment & Assurance */}
+          <div className="space-y-3">
+            <h2 className="font-headline text-label-lg font-bold text-white uppercase tracking-wider">
+              Hình Thức Thanh Toán
+            </h2>
+            <p className="font-body text-body-sm text-white/70">
+              Hỗ trợ nhận hàng kiểm tra mới thanh toán (COD), chuyển khoản ngân hàng, hoặc quét mã VietQR tiện lợi.
+            </p>
+            <div className="flex items-center gap-2 pt-2">
+              <span className="px-2.5 py-1 rounded bg-white/10 text-xs font-semibold text-white">
+                COD Tận Nơi
+              </span>
+              <span className="px-2.5 py-1 rounded bg-white/10 text-xs font-semibold text-white">
+                Chuyển Khoản
+              </span>
+              <span className="px-2.5 py-1 rounded bg-white/10 text-xs font-semibold text-white">
+                VietQR
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 lg:px-8 mt-10 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between text-body-sm text-white/50">
+          <p>
+            © 2026 Hải Sản Yến Hải — {STORE_ADDRESS}. Hotline/Zalo: {STORE_PHONE_DISPLAY}.
+          </p>
+          <p className="flex items-center gap-4">
+            <span>Chất lượng loại 1</span>
+            <span>•</span>
+            <span>Bao ăn 1 đổi 1</span>
+            <span>•</span>
+            <span>Giá: Liên hệ ({STORE_PHONE_DISPLAY})</span>
+          </p>
+        </div>
+      </footer>
+    </div>
+  );
+}
